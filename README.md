@@ -1,4 +1,4 @@
-# Running CoP
+# React Running CoP
 
 - Running 대회 정보 제공 및 개인 러닝대회 아카이빙
 
