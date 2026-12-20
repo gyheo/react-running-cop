@@ -96,20 +96,21 @@ async function getRaces(page: number): Promise<{
 function RaceCard({ race }: { race: RaceRecord }) {
   const name = getDisplayValue(race, ["대회명", "행사명"]) ?? "이름 미등록 대회";
   const location = getDisplayValue(race, ["대회장소", "개최장소", "장소"]);
+  const raceDate = getDisplayValue(race, ["대회일시", "대회일자", "개최일", "대회기간"]);
+  const category = getDisplayValue(race, ["대회종목", "종목", "종목구분"]);
+  const organizer = getDisplayValue(race, ["주최기관", "주최", "주관기관", "주관"]);
   const details = [
-    {
-      label: "일시",
-      value: getDisplayValue(race, ["대회일시", "대회일자", "개최일", "대회기간"]),
-    },
-    {
-      label: "종목",
-      value: getDisplayValue(race, ["대회종목", "종목", "종목구분"]),
-    },
-    {
-      label: "주최",
-      value: getDisplayValue(race, ["주최기관", "주최", "주관기관", "주관"]),
-    },
+    { label: "일시", value: raceDate },
+    { label: "종목", value: category },
+    { label: "주최", value: organizer },
   ].filter((detail) => detail.value);
+  const recordParams = new URLSearchParams({
+    raceName: name,
+    raceDate: raceDate ?? "",
+    raceLocation: location ?? "",
+    raceCategory: category ?? "",
+    raceOrganizer: organizer ?? "",
+  });
 
   return (
     <article className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-md dark:border-slate-700 dark:bg-slate-900">
@@ -142,6 +143,13 @@ function RaceCard({ race }: { race: RaceRecord }) {
           ))}
         </dl>
       )}
+      <Link
+        className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+        href={`/records?${recordParams.toString()}`}
+        prefetch={false}
+      >
+        이 대회 기록 추가
+      </Link>
     </article>
   );
 }
@@ -322,16 +330,34 @@ export default function RacePage({
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-12 dark:bg-slate-950 sm:px-8">
       <section className="mx-auto max-w-6xl">
-        <header className="mb-10">
-          <p className="text-sm font-bold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
-            Find your next finish line
-          </p>
-          <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-4xl">
-            러닝 대회
-          </h1>
-          <p className="mt-3 max-w-2xl text-slate-600 dark:text-slate-300">
-            전국의 러닝 대회 정보를 확인하고 다음 레이스를 준비해 보세요.
-          </p>
+        <header className="mb-10 flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <p className="text-sm font-bold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
+              Find your next finish line
+            </p>
+            <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-4xl">
+              러닝 대회
+            </h1>
+            <p className="mt-3 max-w-2xl text-slate-600 dark:text-slate-300">
+              전국의 러닝 대회 정보를 확인하고 다음 레이스를 준비해 보세요.
+            </p>
+          </div>
+          <nav aria-label="주요 메뉴" className="flex flex-wrap gap-3 text-sm font-semibold">
+            <Link
+              className="rounded-full border border-slate-300 px-4 py-2.5 transition hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:hover:text-emerald-400"
+              href="/"
+              prefetch={false}
+            >
+              메인 페이지
+            </Link>
+            <Link
+              className="rounded-full border border-slate-300 px-4 py-2.5 transition hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:hover:text-emerald-400"
+              href="/records"
+              prefetch={false}
+            >
+              개인 기록
+            </Link>
+          </nav>
         </header>
         <Suspense fallback={<RaceListFallback />}>
           <RaceList searchParams={searchParams} />
