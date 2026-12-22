@@ -11,7 +11,8 @@ async function RecordsContent({
   searchParams: Promise<RecordsSearchParams>;
 }) {
   const params = await searchParams;
-  return <RecordsClient initialRace={readRaceEntry(params)} />;
+  const initialRace = readRaceEntry(params);
+  return <RecordsClient initialRace={initialRace} />;
 }
 
 export default function RecordsPage({
@@ -53,11 +54,6 @@ export default function RecordsPage({
         >
           <RecordsContent searchParams={searchParams} />
         </Suspense>
-
-        <p className="mt-10 rounded-2xl bg-slate-100 px-5 py-4 text-sm leading-6 text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-          기록은 이 브라우저의 LocalStorage에만 저장됩니다. 브라우저 저장 데이터를 지우거나
-          다른 기기를 사용하면 기록을 확인할 수 없으니 필요한 정보는 따로 백업해 주세요.
-        </p>
       </div>
     </main>
   );

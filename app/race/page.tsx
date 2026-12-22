@@ -3,6 +3,8 @@ import "server-only";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Fragment, Suspense } from "react";
+import RaceListClient from "./race-list-client";
+import type { RaceEntry } from "../records/race-entry";
 
 type RaceRecord = Record<string, unknown>;
 type RaceSearchParams = { [key: string]: string | string[] | undefined };
@@ -91,67 +93,6 @@ async function getRaces(page: number): Promise<{
   } catch {
     return { races: [], totalCount: 0, error: API_ERROR_MESSAGE };
   }
-}
-
-function RaceCard({ race }: { race: RaceRecord }) {
-  const name = getDisplayValue(race, ["대회명", "행사명"]) ?? "이름 미등록 대회";
-  const location = getDisplayValue(race, ["대회장소", "개최장소", "장소"]);
-  const raceDate = getDisplayValue(race, ["대회일시", "대회일자", "개최일", "대회기간"]);
-  const category = getDisplayValue(race, ["대회종목", "종목", "종목구분"]);
-  const organizer = getDisplayValue(race, ["주최기관", "주최", "주관기관", "주관"]);
-  const details = [
-    { label: "일시", value: raceDate },
-    { label: "종목", value: category },
-    { label: "주최", value: organizer },
-  ].filter((detail) => detail.value);
-  const recordParams = new URLSearchParams({
-    raceName: name,
-    raceDate: raceDate ?? "",
-    raceLocation: location ?? "",
-    raceCategory: category ?? "",
-    raceOrganizer: organizer ?? "",
-  });
-
-  return (
-    <article className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-md dark:border-slate-700 dark:bg-slate-900">
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-          RUNNING EVENT
-        </span>
-        <span aria-hidden="true" className="text-xl text-emerald-600">
-          ↗
-        </span>
-      </div>
-      <h2 className="text-xl font-bold leading-snug text-slate-900 dark:text-white">
-        {name}
-      </h2>
-      <p className="mt-3 flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300">
-        <span aria-hidden="true" className="text-emerald-600">
-          ●
-        </span>
-        {location ?? "장소 정보가 없습니다."}
-      </p>
-      {details.length > 0 && (
-        <dl className="mt-6 grid gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-          {details.map(({ label, value }) => (
-            <div key={label} className="flex gap-3 text-sm">
-              <dt className="w-10 shrink-0 font-medium text-slate-500 dark:text-slate-400">
-                {label}
-              </dt>
-              <dd className="text-slate-700 dark:text-slate-200">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <Link
-        className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700"
-        href={`/records?${recordParams.toString()}`}
-        prefetch={false}
-      >
-        이 대회 기록 추가
-      </Link>
-    </article>
-  );
 }
 
 function RacePagination({
@@ -266,6 +207,13 @@ async function RaceList({
 
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
   const requestedPageIsOutOfRange = totalPages > 0 && currentPage > totalPages;
+  const raceEntries: RaceEntry[] = races.map((race) => ({
+    name: getDisplayValue(race, ["대회명", "행사명"]) ?? "이름 미등록 대회",
+    date: getDisplayValue(race, ["대회일시", "대회일자", "개최일", "대회기간"]) ?? "",
+    location: getDisplayValue(race, ["대회장소", "개최장소", "장소"]) ?? "",
+    category: getDisplayValue(race, ["대회종목", "종목", "종목구분"]) ?? "",
+    organizer: getDisplayValue(race, ["주최기관", "주최", "주관기관", "주관"]) ?? "",
+  }));
 
   return (
     <div className="space-y-8">
@@ -285,19 +233,7 @@ async function RaceList({
           </Link>
         </p>
       )}
-      {races.length > 0 ? (
-        <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {races.map((race, index) => (
-            <li key={`${getDisplayValue(race, ["대회명"]) ?? "race"}-${index}`}>
-              <RaceCard race={race} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-          표시할 대회 정보가 없습니다.
-        </p>
-      )}
+      <RaceListClient races={raceEntries} />
       {(totalPages > 1 || requestedPageIsOutOfRange) && (
         <RacePagination currentPage={currentPage} totalPages={totalPages} />
       )}
@@ -308,16 +244,26 @@ async function RaceList({
 function RaceListFallback() {
   return (
     <div
-      aria-label="대회 정보를 불러오는 중입니다."
-      className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
+      aria-live="polite"
+      className="flex min-h-64 flex-col items-center justify-center gap-4 rounded-2xl border border-slate-200 bg-white p-8 text-center text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-emerald-400"
       role="status"
     >
-      {[0, 1, 2].map((item) => (
-        <div
-          key={item}
-          className="h-56 animate-pulse rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"
+      <svg
+        aria-hidden="true"
+        className="h-14 w-14 motion-safe:animate-bounce"
+        fill="none"
+        viewBox="0 0 48 48"
+      >
+        <circle cx="29" cy="7" r="4" fill="currentColor" />
+        <path
+          d="m23 17 7-4 5 5-5 5 5 5m-12-11-6 7 7 5-3 10m9-17-5 8-8 1m1-14 3-5 6-1m-13 9-5 2m4 5-5 4"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="3"
         />
-      ))}
+      </svg>
+      <p className="font-semibold">대회 정보를 불러오는 중입니다.</p>
     </div>
   );
 }

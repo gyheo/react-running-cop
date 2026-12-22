@@ -7,6 +7,7 @@ export type RunningRecord = {
   durationSeconds: number;
   memo: string;
   race?: RaceEntry;
+  raceOrigin?: RaceEntry;
 };
 
 export const RECORDS_STORAGE_KEY = "pace-running-records-v1";
@@ -70,7 +71,8 @@ function isRunningRecord(value: unknown): value is RunningRecord {
     record.durationSeconds <= 359999 &&
     typeof record.memo === "string" &&
     record.memo.length <= 240 &&
-    (record.race === undefined || isValidRaceEntry(record.race))
+    (record.race === undefined || isValidRaceEntry(record.race)) &&
+    (record.raceOrigin === undefined || isValidRaceEntry(record.raceOrigin))
   );
 }
 
@@ -79,6 +81,18 @@ export function sortRecords(records: RunningRecord[]) {
     (first, second) =>
       second.date.localeCompare(first.date) || first.id.localeCompare(second.id),
   );
+}
+
+export function getAveragePaceSeconds(
+  records: readonly Pick<RunningRecord, "distanceKm" | "durationSeconds">[],
+) {
+  const totalDistance = records.reduce((sum, record) => sum + record.distanceKm, 0);
+  if (totalDistance === 0) {
+    return null;
+  }
+
+  const totalDuration = records.reduce((sum, record) => sum + record.durationSeconds, 0);
+  return Math.round(totalDuration / totalDistance);
 }
 
 export function parseRecords(serialized: string | null): RunningRecord[] {
