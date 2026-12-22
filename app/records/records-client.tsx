@@ -1,22 +1,29 @@
 "use client";
 
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { useState, type FormEvent } from "react";
 import {
-  parseRecords,
-  readRecords,
-  RECORDS_STORAGE_KEY,
+  getAveragePaceSeconds,
   isValidRecordDate,
   removeRecord,
-  sortRecords,
   upsertRecord,
-  writeRecords,
   type RunningRecord,
 } from "./record-storage";
+import { persistRecords, useRecordsStore } from "./records-store";
 import DatePicker from "./date-picker";
-import { getSuggestedRecordDate, type RaceEntry } from "./race-entry";
+import {
+  createRecordRace,
+  createRaceIdentity,
+  getStoredRaceIdentity,
+  getRecordDistanceOptions,
+  getSuggestedRecordDate,
+  readRaceEntry,
+  type RaceEntry,
+} from "./race-entry";
 
 type RecordForm = {
   date: string;
+  raceName: string;
   distanceKm: string;
   hours: string;
   minutes: string;
@@ -26,110 +33,13 @@ type RecordForm = {
 
 const emptyForm: RecordForm = {
   date: "",
+  raceName: "",
   distanceKm: "",
   hours: "",
   minutes: "",
   seconds: "",
   memo: "",
 };
-
-type RecordsSnapshot = {
-  records: RunningRecord[];
-  ready: boolean;
-  error: string;
-};
-
-const serverSnapshot: RecordsSnapshot = { records: [], ready: false, error: "" };
-let recordsSnapshot = serverSnapshot;
-let storageInitialized = false;
-let storageListenerAttached = false;
-const storageSubscribers = new Set<() => void>();
-
-function notifyStorageSubscribers() {
-  storageSubscribers.forEach((subscriber) => subscriber());
-}
-
-function handleStorageChange(event: StorageEvent) {
-  if (event.key !== RECORDS_STORAGE_KEY && event.key !== null) {
-    return;
-  }
-
-  try {
-    const records =
-      event.key === RECORDS_STORAGE_KEY
-        ? parseRecords(event.newValue)
-        : readRecords(window.localStorage);
-    recordsSnapshot = { records, ready: true, error: "" };
-  } catch {
-    recordsSnapshot = {
-      ...recordsSnapshot,
-      ready: false,
-      error: "다른 탭에서 변경한 기록을 읽지 못했습니다. 저장 데이터를 확인해 주세요.",
-    };
-  }
-
-  notifyStorageSubscribers();
-}
-
-function subscribeToStorage(subscriber: () => void) {
-  storageSubscribers.add(subscriber);
-
-  if (!storageInitialized) {
-    storageInitialized = true;
-    try {
-      recordsSnapshot = {
-        records: readRecords(window.localStorage),
-        ready: true,
-        error: "",
-      };
-    } catch {
-      recordsSnapshot = {
-        records: [],
-        ready: false,
-        error:
-          "브라우저에서 기록을 읽지 못했습니다. 저장 공간 설정이나 저장된 데이터 형식을 확인해 주세요.",
-      };
-    }
-  }
-
-  if (!storageListenerAttached) {
-    window.addEventListener("storage", handleStorageChange);
-    storageListenerAttached = true;
-  }
-
-  return () => {
-    storageSubscribers.delete(subscriber);
-    if (storageSubscribers.size === 0 && storageListenerAttached) {
-      window.removeEventListener("storage", handleStorageChange);
-      storageListenerAttached = false;
-    }
-  };
-}
-
-function persistRecords(nextRecords: RunningRecord[]) {
-  try {
-    writeRecords(window.localStorage, nextRecords);
-    recordsSnapshot = { records: sortRecords(nextRecords), ready: true, error: "" };
-    notifyStorageSubscribers();
-    return true;
-  } catch {
-    recordsSnapshot = {
-      ...recordsSnapshot,
-      ready: false,
-      error: "기록을 브라우저에 저장하지 못했습니다. 저장 공간을 확인해 주세요.",
-    };
-    notifyStorageSubscribers();
-    return false;
-  }
-}
-
-function getStorageSnapshot() {
-  return recordsSnapshot;
-}
-
-function getServerSnapshot() {
-  return serverSnapshot;
-}
 
 function getToday() {
   const today = new Date();
@@ -148,9 +58,12 @@ function formatDuration(totalSeconds: number) {
     : `${minutes}:${pad(seconds)}`;
 }
 
-function formatPace(record: RunningRecord) {
-  const secondsPerKm = Math.round(record.durationSeconds / record.distanceKm);
+function formatPaceSeconds(secondsPerKm: number) {
   return `${Math.floor(secondsPerKm / 60)}:${String(secondsPerKm % 60).padStart(2, "0")}`;
+}
+
+function formatPace(record: RunningRecord) {
+  return formatPaceSeconds(Math.round(record.durationSeconds / record.distanceKm));
 }
 
 function formatDate(value: string) {
@@ -163,32 +76,37 @@ function makeRecordId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export default function RecordsClient({ initialRace }: { initialRace: RaceEntry | null }) {
-  const { records, ready: storageReady, error: storageError } = useSyncExternalStore(
-    subscribeToStorage,
-    getStorageSnapshot,
-    getServerSnapshot,
-  );
+function RecordsFormClient({ initialRace }: { initialRace: RaceEntry | null }) {
+  const { records, ready: storageReady, error: storageError } = useRecordsStore();
   const [form, setForm] = useState<RecordForm>(() => ({
     ...emptyForm,
     date: initialRace ? getSuggestedRecordDate(initialRace.date) : "",
+    raceName: initialRace?.name ?? "",
   }));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
   const [selectedRace, setSelectedRace] = useState<RaceEntry | undefined>(initialRace ?? undefined);
+  const [selectedRaceIdentity, setSelectedRaceIdentity] = useState(() =>
+    createRaceIdentity(initialRace ?? undefined),
+  );
+  const distanceOptions = getRecordDistanceOptions(
+    selectedRace?.category ?? "",
+    form.distanceKm ? Number(form.distanceKm) : undefined,
+  );
 
   function resetForm() {
     setForm({ ...emptyForm, date: getToday() });
     setEditingId(null);
     setFormError("");
     setSelectedRace(undefined);
+    setSelectedRaceIdentity(undefined);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError("");
 
-    const distanceKm = Math.round(Number(form.distanceKm) * 100) / 100;
+    const distanceKm = Number(form.distanceKm);
     const hours = Number(form.hours || 0);
     const minutes = Number(form.minutes || 0);
     const seconds = Number(form.seconds || 0);
@@ -199,6 +117,7 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
       !Number.isFinite(distanceKm) ||
       distanceKm <= 0 ||
       distanceKm > 500 ||
+      !distanceOptions.includes(distanceKm) ||
       !Number.isInteger(hours) ||
       hours < 0 ||
       hours > 99 ||
@@ -214,13 +133,16 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
       return;
     }
 
+    const race = createRecordRace(form.raceName, selectedRace);
+    const raceOrigin = race ? getStoredRaceIdentity(selectedRace, selectedRaceIdentity) : undefined;
     const nextRecord: RunningRecord = {
       id: editingId ?? makeRecordId(),
       date: form.date,
       distanceKm,
       durationSeconds,
       memo: form.memo.trim().slice(0, 240),
-      ...(selectedRace ? { race: selectedRace } : {}),
+      ...(race ? { race } : {}),
+      ...(raceOrigin ? { raceOrigin } : {}),
     };
 
     if (persistRecords(upsertRecord(records, nextRecord))) {
@@ -235,6 +157,7 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
 
     setForm({
       date: record.date,
+      raceName: record.race?.name ?? "",
       distanceKm: String(record.distanceKm),
       hours: String(hours),
       minutes: String(minutes),
@@ -242,6 +165,7 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
       memo: record.memo,
     });
     setSelectedRace(record.race);
+    setSelectedRaceIdentity(getStoredRaceIdentity(record.race, record.raceOrigin));
     setEditingId(record.id);
     setFormError("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -254,6 +178,8 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
   }
 
   const totalDistance = records.reduce((sum, record) => sum + record.distanceKm, 0);
+  const averagePaceSeconds = getAveragePaceSeconds(records);
+  const averagePace = averagePaceSeconds === null ? "—" : formatPaceSeconds(averagePaceSeconds);
 
   return (
     <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr]">
@@ -295,6 +221,21 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
               />
             </div>
 
+            <div>
+              <label className="mb-2 block text-sm font-medium" htmlFor="record-race-name">
+                마라톤 대회 이름 <span className="font-normal text-slate-500">(선택)</span>
+              </label>
+              <input
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950"
+                id="record-race-name"
+                maxLength={240}
+                onChange={(event) => setForm({ ...form, raceName: event.target.value })}
+                placeholder="예: 서울 마라톤"
+                type="text"
+                value={form.raceName}
+              />
+            </div>
+
             {selectedRace ? (
               <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950">
                 <div className="flex items-start justify-between gap-3">
@@ -302,12 +243,16 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
                     <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
                       대회 정보
                     </p>
-                    <p className="mt-1 font-semibold">{selectedRace.name}</p>
+                    <p className="mt-1 font-semibold">{form.raceName || "대회 이름 미입력"}</p>
                   </div>
                   {!editingId ? (
                     <button
                       className="text-xs font-medium text-slate-600 underline underline-offset-2 dark:text-slate-300"
-                      onClick={() => setSelectedRace(undefined)}
+                      onClick={() => {
+                        setSelectedRace(undefined);
+                        setSelectedRaceIdentity(undefined);
+                        setForm({ ...form, raceName: "" });
+                      }}
                       type="button"
                     >
                       대회 정보 제거
@@ -334,18 +279,20 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
               <label className="mb-2 block text-sm font-medium" htmlFor="record-distance">
                 거리 (km)
               </label>
-              <input
+              <select
                 className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950"
                 id="record-distance"
-                max="500"
-                min="0.01"
                 onChange={(event) => setForm({ ...form, distanceKm: event.target.value })}
-                placeholder="예: 5"
                 required
-                step="0.01"
-                type="number"
                 value={form.distanceKm}
-              />
+              >
+                <option value="">거리를 선택해 주세요</option>
+                {distanceOptions.map((distance) => (
+                  <option key={distance} value={distance}>
+                    {distance.toLocaleString("ko-KR", { maximumFractionDigits: 4 })} km
+                  </option>
+                ))}
+              </select>
             </div>
 
             <fieldset className="space-y-2">
@@ -433,11 +380,26 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
               저장된 러닝 기록
             </h2>
           </div>
-          <div className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm dark:bg-emerald-950">
-            <span className="text-slate-600 dark:text-slate-300">총 {records.length}회 · </span>
-            <strong className="text-emerald-800 dark:text-emerald-200">
-              {totalDistance.toLocaleString("ko-KR", { maximumFractionDigits: 2 })} km
-            </strong>
+          <div className="grid grid-cols-3 gap-3 rounded-2xl bg-emerald-50 px-4 py-3 text-center dark:bg-emerald-950 sm:gap-5">
+            <div>
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">총 횟수</p>
+              <p className="mt-1 text-xl font-bold text-emerald-800 dark:text-emerald-200 sm:text-2xl">
+                {records.length}회
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">총 거리</p>
+              <p className="mt-1 text-xl font-bold text-emerald-800 dark:text-emerald-200 sm:text-2xl">
+                {totalDistance.toLocaleString("ko-KR", { maximumFractionDigits: 2 })} km
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">평균 페이스</p>
+              <p className="mt-1 text-xl font-bold text-emerald-800 dark:text-emerald-200 sm:text-2xl">
+                {averagePace}
+                <span className="ml-1 text-xs font-medium">/km</span>
+              </p>
+            </div>
           </div>
         </div>
 
@@ -462,8 +424,13 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
                       <p className="text-sm text-slate-500 dark:text-slate-400">
                         {formatDate(record.date)}
                       </p>
-                      <p className="mt-2 text-2xl font-bold tracking-tight">
+                      <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-2xl font-bold tracking-tight">
                         {record.distanceKm.toLocaleString("ko-KR", { maximumFractionDigits: 2 })} km
+                        {record.race?.name ? (
+                          <span className="text-base font-semibold text-emerald-800 dark:text-emerald-300">
+                            {record.race.name}
+                          </span>
+                        ) : null}
                       </p>
                     </div>
                     <div className="flex gap-2">
@@ -530,4 +497,13 @@ export default function RecordsClient({ initialRace }: { initialRace: RaceEntry 
       </section>
     </div>
   );
+}
+
+export default function RecordsClient({ initialRace }: { initialRace: RaceEntry | null }) {
+  const searchParams = useSearchParams();
+  const routeRace = readRaceEntry(Object.fromEntries(searchParams.entries()));
+  const activeRace =
+    JSON.stringify(routeRace) === JSON.stringify(initialRace) ? initialRace : routeRace;
+
+  return <RecordsFormClient initialRace={activeRace} key={JSON.stringify(activeRace)} />;
 }
