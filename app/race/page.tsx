@@ -2,8 +2,11 @@ import "server-only";
 
 import Link from "next/link";
 import { connection } from "next/server";
-import { Fragment, Suspense } from "react";
-import RaceListClient from "./race-list-client";
+import { Suspense } from "react";
+import RaceHeader from "@/app/components/race/race-header";
+import RaceListClient from "@/app/components/race/race-list-client";
+import RaceLoading from "@/app/components/race/race-loading";
+import RacePaginationComponent from "@/app/components/race/race-pagination";
 import type { RaceEntry } from "../records/race-entry";
 
 type RaceRecord = Record<string, unknown>;
@@ -102,87 +105,7 @@ function RacePagination({
   currentPage: number;
   totalPages: number;
 }) {
-  const navigationPage = Math.min(currentPage, totalPages);
-  const previousPage = navigationPage > 1 ? navigationPage - 1 : null;
-  const nextPage = navigationPage < totalPages ? navigationPage + 1 : null;
-  const firstVisiblePage = Math.max(1, navigationPage - 2);
-  const lastVisiblePage = Math.min(totalPages, navigationPage + 2);
-  const visiblePages = new Set([1, totalPages]);
-
-  for (let page = firstVisiblePage; page <= lastVisiblePage; page += 1) {
-    visiblePages.add(page);
-  }
-
-  const pages = [...visiblePages].sort((first, second) => first - second);
-  const linkClassName =
-    "inline-flex h-10 min-w-10 items-center justify-center rounded-lg border px-3 text-sm font-medium transition";
-  const activeClassName =
-    "border-emerald-600 bg-emerald-600 text-white";
-  const inactiveClassName =
-    "border-slate-200 bg-white text-slate-700 hover:bg-emerald-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800";
-  const disabledClassName =
-    "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-600";
-
-  function pageLink(page: number | null, label: string, ariaLabel: string) {
-    if (page === null) {
-      return (
-        <span
-          aria-disabled="true"
-          aria-label={ariaLabel}
-          className={`${linkClassName} ${disabledClassName}`}
-        >
-          {label}
-        </span>
-      );
-    }
-
-    return (
-      <Link
-        aria-label={ariaLabel}
-        className={`${linkClassName} ${inactiveClassName}`}
-        href={`/race?page=${page}`}
-        prefetch={false}
-      >
-        {label}
-      </Link>
-    );
-  }
-
-  return (
-    <nav aria-label="대회 목록 페이지">
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        {pageLink(previousPage, "이전", "이전 페이지")}
-        {pages.map((page, index) => (
-          <Fragment key={page}>
-            {index > 0 && pages[index - 1] < page - 1 && (
-              <span aria-hidden="true" className="px-1 text-slate-500">
-                …
-              </span>
-            )}
-            {page === currentPage ? (
-              <span
-                aria-current="page"
-                aria-label={`${page}페이지`}
-                className={`${linkClassName} ${activeClassName}`}
-              >
-                {page}
-              </span>
-            ) : (
-              <Link
-                aria-label={`${page}페이지`}
-                className={`${linkClassName} ${inactiveClassName}`}
-                href={`/race?page=${page}`}
-                prefetch={false}
-              >
-                {page}
-              </Link>
-            )}
-          </Fragment>
-        ))}
-        {pageLink(nextPage, "다음", "다음 페이지")}
-      </div>
-    </nav>
-  );
+  return <RacePaginationComponent currentPage={currentPage} totalPages={totalPages} />;
 }
 
 async function RaceList({
@@ -242,30 +165,7 @@ async function RaceList({
 }
 
 function RaceListFallback() {
-  return (
-    <div
-      aria-live="polite"
-      className="flex min-h-64 flex-col items-center justify-center gap-4 rounded-2xl border border-slate-200 bg-white p-8 text-center text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-emerald-400"
-      role="status"
-    >
-      <svg
-        aria-hidden="true"
-        className="h-14 w-14 motion-safe:animate-bounce"
-        fill="none"
-        viewBox="0 0 48 48"
-      >
-        <circle cx="29" cy="7" r="4" fill="currentColor" />
-        <path
-          d="m23 17 7-4 5 5-5 5 5 5m-12-11-6 7 7 5-3 10m9-17-5 8-8 1m1-14 3-5 6-1m-13 9-5 2m4 5-5 4"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="3"
-        />
-      </svg>
-      <p className="font-semibold">대회 정보를 불러오는 중입니다.</p>
-    </div>
-  );
+  return <RaceLoading />;
 }
 
 export default function RacePage({
@@ -276,35 +176,7 @@ export default function RacePage({
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-12 dark:bg-slate-950 sm:px-8">
       <section className="mx-auto max-w-6xl">
-        <header className="mb-10 flex flex-wrap items-end justify-between gap-6">
-          <div>
-            <p className="text-sm font-bold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
-              Find your next finish line
-            </p>
-            <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-4xl">
-              러닝 대회
-            </h1>
-            <p className="mt-3 max-w-2xl text-slate-600 dark:text-slate-300">
-              전국의 러닝 대회 정보를 확인하고 다음 레이스를 준비해 보세요.
-            </p>
-          </div>
-          <nav aria-label="주요 메뉴" className="flex flex-wrap gap-3 text-sm font-semibold">
-            <Link
-              className="rounded-full border border-slate-300 px-4 py-2.5 transition hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:hover:text-emerald-400"
-              href="/"
-              prefetch={false}
-            >
-              메인 페이지
-            </Link>
-            <Link
-              className="rounded-full border border-slate-300 px-4 py-2.5 transition hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:hover:text-emerald-400"
-              href="/records"
-              prefetch={false}
-            >
-              개인 기록
-            </Link>
-          </nav>
-        </header>
+        <RaceHeader />
         <Suspense fallback={<RaceListFallback />}>
           <RaceList searchParams={searchParams} />
         </Suspense>
